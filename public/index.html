@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ОРГ: Эпицентр Смыслов — Семинар 6</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Верхняя панель статуса (скрыта в главном меню) -->
+    <header id="topbar" class="topbar hidden">
+      <div class="topbar-left">
+        <span class="badge-chip" id="topRoomCode">КОМНАТА: ----</span>
+        <span class="badge-chip accent" id="topPhaseLabel">ЛОББИ</span>
+      </div>
+      <div class="topbar-right">
+        <span class="badge-chip" id="topScoreLabel">Очки: 0</span>
+        <button id="btnGlossaryOpen" class="mini-btn" type="button">📖 Шпаргалка ОРГ</button>
+        <button id="btnExitToMenu" class="mini-btn danger" type="button">Выход</button>
+      </div>
+    </header>
+
+    <!-- Баннер вброса Гоблина -->
+    <div id="goblinToast" class="goblin-toast hidden">
+      <canvas id="goblinToastCanvas" width="48" height="48"></canvas>
+      <div id="goblinToastText" class="goblin-toast-text"></div>
+    </div>
+
+    <!-- ЭКРАН 1: Деревянное главное меню -->
+    <section id="screenMenu" class="screen menu-screen">
+      <div class="menu-hero">
+        <div class="course-tag">РАНХиГС • Раздел III • Семинар 6</div>
+        <h1 class="pixel-title">ЦЕННОСТНЫЕ ВЫЗОВЫ<br>СОВРЕМЕННОЙ ПОЛИТИКИ</h1>
+        <p class="menu-subtitle">Онлайн-игра для пары (25–40 мин) • «Основы российской государственности»</p>
+      </div>
+
+      <div class="wood-menu">
+        <button id="btnOpenStudentJoin" class="wood-plank" type="button">
+          <span>▶ ВОЙТИ КАК СТУДЕНТ</span>
+        </button>
+        <button id="btnOpenHostCreate" class="wood-plank" type="button">
+          <span>★ ВЕДУЩИЙ (ЭКРАН КЛАССА)</span>
+        </button>
+        <button id="btnStartDemo" class="wood-plank highlight" type="button">
+          <span>⚡ ДЕМО-РЕЖИМ (1 КОМПЬЮТЕР)</span>
+        </button>
+        <button id="btnMenuGlossary" class="wood-plank secondary" type="button">
+          <span>📜 УЧЕБНИК: КЛЮЧЕВЫЕ ПОНЯТИЯ</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- ЭКРАН 2: Вход студента -->
+    <section id="screenJoin" class="screen hidden">
+      <div class="scroll-panel narrow">
+        <h2 class="pixel-heading">ПОДКЛЮЧЕНИЕ К СЕМИНАРУ</h2>
+        <div class="form-group">
+          <label for="inputRoomCode">Код комнаты (с экрана преподавателя)</label>
+          <input id="inputRoomCode" type="text" maxlength="4" placeholder="Например: A7K2" autocomplete="off">
+        </div>
+        <div class="form-group">
+          <label for="inputStudentName">Имя и фамилия</label>
+          <input id="inputStudentName" type="text" maxlength="24" placeholder="Например: Анна Соколова" autocomplete="off">
+        </div>
+        <div class="form-group">
+          <label>Выберите своего пиксельного героя (16×32)</label>
+          <div id="avatarPicker" class="avatar-picker"></div>
+          <label class="cloak-toggle">
+            <input id="inputHasCloak" type="checkbox" checked>
+            <span>Надеть красный плащ исследователя</span>
+          </label>
+        </div>
+        <div class="form-group">
+          <label>Выберите питомца-спутника</label>
+          <div id="petPicker" class="pet-picker"></div>
+        </div>
+        <div id="joinError" class="error-box hidden"></div>
+        <div class="btn-row">
+          <button id="btnBackFromJoin" class="pixel-btn ghost" type="button">Назад</button>
+          <button id="btnSubmitJoin" class="pixel-btn primary" type="button">Войти в комнату</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ЭКРАН 3: Основная игровая сцена (и для студента, и для ведущего) -->
+    <section id="screenGame" class="screen hidden">
+      <div class="game-layout">
+        <!-- Пиксельная сцена -->
+        <div class="scene-card">
+          <canvas id="sceneCanvas" width="760" height="230"></canvas>
+          <div id="sceneCaption" class="scene-caption"></div>
+        </div>
+
+        <!-- Панель управления Ведущего (только для преподавателя / демо) -->
+        <div id="hostControls" class="host-bar hidden">
+          <div class="host-info">
+            <span>Участников: <strong id="hostPlayerCount">0</strong></span>
+            <span>Ответили: <strong id="hostAnsweredCount">0 / 0</strong></span>
+          </div>
+          <div class="host-actions">
+            <button id="btnHostPrev" class="pixel-btn ghost" type="button">← Назад</button>
+            <button id="btnHostGoblin" class="pixel-btn warning" type="button">👾 Вброс Гоблина</button>
+            <button id="btnHostNext" class="pixel-btn primary" type="button">Следующий этап →</button>
+          </div>
+        </div>
+
+        <!-- Основная карточка действия (меняется в зависимости от фазы) -->
+        <main id="stageBody" class="scroll-panel main-stage"></main>
+      </div>
+    </section>
+
+    <!-- МОДАЛКА: Справочник по учебнику РАНХиГС -->
+    <div id="modalGlossary" class="modal hidden">
+      <div class="scroll-panel modal-card">
+        <div class="modal-head">
+          <h2 class="pixel-heading">СВИТОК ПОНЯТИЙ (ОРГ • РАЗДЕЛ III)</h2>
+          <button id="btnCloseGlossary" class="mini-btn danger" type="button">✕</button>
+        </div>
+        <p class="muted-note">По учебному пособию «Основы российской государственности» (под ред. С. В. Перевезенцева, ИД «Дело» РАНХиГС).</p>
+        <div id="glossaryList" class="glossary-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/js/pixelArt.js"></script>
+  <script src="/js/client.js"></script>
+</body>
+</html>
