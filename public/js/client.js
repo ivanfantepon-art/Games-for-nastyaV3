@@ -32,6 +32,7 @@
 
   const app = {
     content: null,
+    transport: 'server', // 'server' | 'p2p'
     mode: null, // 'student' | 'host' | 'demo'
     roomCode: null,
     hostToken: null,
@@ -41,6 +42,8 @@
     hasCloak: true,
     state: null,
     eventSource: null,
+    p2pHost: null,
+    p2pClient: null,
     demoEngine: null,
     tick: 0
   };
@@ -435,6 +438,10 @@
       renderGame();
       return;
     }
+    if (app.transport === 'p2p' && app.p2pClient) {
+      app.p2pClient.sendAction(payload);
+      return;
+    }
     app.state = await api('/api/student/action', {
       method: 'POST',
       body: JSON.stringify({ code: app.roomCode, studentId: app.studentId, payload })
@@ -448,6 +455,10 @@
       renderGame();
       return;
     }
+    if (app.transport === 'p2p' && app.p2pHost) {
+      app.p2pHost.setPhase(directionOrPhase);
+      return;
+    }
     app.state = await api('/api/host/phase', {
       method: 'POST',
       body: JSON.stringify({ code: app.roomCode, hostToken: app.hostToken, directionOrPhase })
@@ -459,6 +470,10 @@
     if (app.mode === 'demo') {
       app.state = app.demoEngine.triggerGoblin();
       renderGame();
+      return;
+    }
+    if (app.transport === 'p2p' && app.p2pHost) {
+      app.p2pHost.triggerGoblin();
       return;
     }
     await api('/api/host/goblin', {
@@ -817,7 +832,13 @@
 
   // Инициализация событий
   async function init() {
-    app.content = await api('/api/content');
+    try {
+      app.content = await api('/api/content');
+      app.transport = 'server';
+    } catch {
+      app.content = window.ORG_CONTENT;
+      app.transport = 'p2p';
+    }
     renderAvatarPicker();
     renderPetPicker();
     renderGlossary();
@@ -836,29 +857,74 @@
 
     document.getElementById('btnExitToMenu').addEventListener('click', () => {
       if (app.eventSource) app.eventSource.close();
+      if (app.p2pHost) { app.p2pHost.close(); app.p2pHost = null; }
+      if (app.p2pClient) { app.p2pClient.close(); app.p2pClient = null; }
       app.mode = null;
       app.state = null;
       showScreen('menu');
     });
 
     document.getElementById('btnOpenHostCreate').addEventListener('click', async () => {
-      const created = await api('/api/room/create', {
-        method: 'POST',
-        body: JSON.stringify({ hostName: 'Преподаватель' })
-      });
-      app.mode = 'host';
-      app.roomCode = created.code;
-      app.hostToken = created.hostToken;
-      app.studentId = null;
-      app.state = created.state;
-      showScreen('game');
-      connectSSE();
-      renderGame();
+      try {
+        if (app.transport === 'p2p') {
+          const host = window.ORG_P2P.createBrowserRoomHost((st) => {
+            app.state = st;
+            renderGame();
+          });
+          app.p2pHost = host;
+          app.mode = 'host';
+          app.studentId = null;
+          const ready = await host.readyPromise;
+          app.roomCode = ready.code;
+          app.state = ready.state;
+          showScreen('game');
+          renderGame();
+          return;
+        }
+        const created = await api('/api/room/create', {
+          method: 'POST',
+          body: JSON.stringify({ hostName: 'Преподаватель' })
+        });
+        app.mode = 'host';
+        app.roomCode = created.code;
+        app.hostToken = created.hostToken;
+        app.studentId = null;
+        app.state = created.state;
+        showScreen('game');
+        connectSSE();
+        renderGame();
+      } catch (err) {
+        alert(err.message || 'Не удалось создать комнату');
+      }
     });
 
     document.getElementById('btnSubmitJoin').addEventListener('click', async () => {
       el.joinError.classList.add('hidden');
       try {
+        if (app.transport === 'p2p') {
+          const clientConn = await window.ORG_P2P.joinBrowserRoomP2P(
+            el.inputRoomCode.value,
+            {
+              name: el.inputStudentName.value,
+              avatarId: app.selectedAvatar,
+              petId: app.selectedPet,
+              hasCloak: app.hasCloak
+            },
+            (st) => {
+              app.state = st;
+              renderGame();
+            }
+          );
+          app.p2pClient = clientConn;
+          app.mode = 'student';
+          app.roomCode = clientConn.roomCode;
+          app.studentId = clientConn.studentId;
+          app.hostToken = null;
+          app.state = clientConn.state;
+          showScreen('game');
+          renderGame();
+          return;
+        }
         const joined = await api('/api/room/join', {
           method: 'POST',
           body: JSON.stringify({
