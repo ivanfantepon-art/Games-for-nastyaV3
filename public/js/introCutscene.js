@@ -148,35 +148,26 @@ window.IntroCutscene = (function () {
       tone(440, 1.3, 'sine', 0.06);
     }
 
-    function speak(text, role) {
-      if (!isSoundOn()) return;
-      try {
-        if ('speechSynthesis' in window) {
-          window.speechSynthesis.cancel();
-          const u = new SpeechSynthesisUtterance(text);
-          u.lang = 'ru-RU';
-          const voices = window.speechSynthesis.getVoices();
-          const ru = voices.find((v) => v.lang && v.lang.toLowerCase().startsWith('ru'));
-          if (ru) u.voice = ru;
-          u.pitch = role === 'villain' ? 0.78 : 1.2;
-          u.rate = role === 'villain' ? 0.94 : 1.02;
-          u.volume = 0.9;
-          window.speechSynthesis.speak(u);
-        }
-      } catch { /* ignore */ }
+    function playVoiceBlip(role) {
+      if (role === 'villain') {
+        tone(155, 0.032, 'triangle', 0.025);
+      } else {
+        tone(410, 0.024, 'square', 0.015);
+      }
+    }
+
+    function speak() {
+      // Отключено: вместо роботизированной голосовой озвучки используются мягкие ретро-звуки Undertale-машинки
     }
 
     function stopAll() {
-      try {
-        if ('speechSynthesis' in window) window.speechSynthesis.cancel();
-      } catch { /* ignore */ }
       if (actx) {
         actx.close().catch(() => {});
         actx = null;
       }
     }
 
-    return { playBirdsAndCalm, playDing, playTrap, playVillainTheme, playSnapAndSleep, playAwakeSuspence, playFinaleChord, speak, stopAll };
+    return { playBirdsAndCalm, playDing, playTrap, playVillainTheme, playSnapAndSleep, playAwakeSuspence, playFinaleChord, playVoiceBlip, speak, stopAll };
   }
 
   // ===== ЕДИНЫЙ ИГРОВОЙ СТИЛЬ ЛЕСА (1-в-1 как в игре) =====
@@ -519,6 +510,8 @@ window.IntroCutscene = (function () {
     const triggered = new Set();
 
     let currentFullText = '';
+    let currentRole = 'hero';
+    let lastBlipChar = 0;
     let lineStartMs = 0;
 
     function fireOnce(id, fn) {
@@ -535,7 +528,9 @@ window.IntroCutscene = (function () {
         return;
       }
       dlgSpeaker.textContent = speaker ? `* ${speaker}` : '';
+      currentRole = speaker && speaker.includes('Кирил') ? 'villain' : 'hero';
       currentFullText = text;
+      lastBlipChar = 0;
       lineStartMs = performance.now();
       dlgText.textContent = '';
       dlgBox.classList.remove('hidden');
@@ -543,9 +538,13 @@ window.IntroCutscene = (function () {
 
     function updateDialogueTypewriter(now) {
       if (!currentFullText) return;
-      // Спокойный темп печатной машинки (~28 символов/сек)
+      // Спокойный темп печатной машинки (~28 символов/сек) с лёгким ретро-писком как в Undertale
       const chars = Math.min(currentFullText.length, Math.floor(((now - lineStartMs) / 1000) * 28) + 2);
       dlgText.textContent = currentFullText.slice(0, chars);
+      if (chars < currentFullText.length && chars - lastBlipChar >= 3) {
+        lastBlipChar = chars;
+        audio.playVoiceBlip(currentRole);
+      }
     }
 
     function stop(triggerCallback = true) {
