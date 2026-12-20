@@ -3,133 +3,224 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>ОРГ: Эпицентр Смыслов — Семинар 6</title>
+  <title>ОРГ: Тени Леса — Семинар 6</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./css/style.css">
+  <link rel="stylesheet" href="./css/style.css?v=28">
 </head>
 <body>
   <div class="app-shell">
-    <!-- Верхняя панель статуса (скрыта в главном меню) -->
+    <!-- Верхний HUD -->
     <header id="topbar" class="topbar hidden">
       <div class="topbar-left">
-        <span class="badge-chip" id="topRoomCode">КОМНАТА: ----</span>
-        <span class="badge-chip accent" id="topPhaseLabel">ЛОББИ</span>
+        <div class="hud-chip scrolls-chip" title="Свитки (жизни)">
+          <span id="hudScrollIcons" class="scroll-icons"></span>
+          <span id="hudScrollCount">5/5</span>
+        </div>
+        <span class="hud-chip" id="hudProgress">Злодеи: 0 / 6</span>
+        <span class="hud-chip" id="hudZone">Участок 1 / 2</span>
+        <span class="hud-chip accent" id="hudScore">Очки: 0</span>
       </div>
       <div class="topbar-right">
-        <span class="badge-chip" id="topScoreLabel">Очки: 0</span>
-        <button id="btnGlossaryOpen" class="mini-btn" type="button">📖 Шпаргалка ОРГ</button>
-        <button id="btnExitToMenu" class="mini-btn danger" type="button">Выход</button>
+        <button id="btnPauseToggle" class="slate-btn icon-only" type="button" title="Пауза / Продолжить">⏸</button>
+        <button id="btnSoundToggle" class="slate-btn icon-only" type="button" title="Музыка и звук: Вкл / Выкл"></button>
+        <button id="btnGlossaryOpen" class="slate-btn icon-only" type="button" title="Шпаргалка">?</button>
+        <button id="btnFinishEarly" class="slate-btn icon-only" type="button" title="Завершить и открыть табель">✓</button>
+        <button id="btnExitToMenu" class="slate-btn icon-only" type="button" title="Выйти в меню">✕</button>
       </div>
     </header>
 
-    <!-- Баннер вброса Гоблина -->
-    <div id="goblinToast" class="goblin-toast hidden">
-      <canvas id="goblinToastCanvas" width="48" height="48"></canvas>
-      <div id="goblinToastText" class="goblin-toast-text"></div>
-    </div>
-
-    <!-- ЭКРАН 1: Деревянное главное меню -->
+    <!-- ЭКРАН 1: Главное меню -->
     <section id="screenMenu" class="screen menu-screen">
       <div class="menu-hero">
-        <div class="course-tag">РАНХиГС • Раздел III • Семинар 6</div>
-        <h1 class="pixel-title">ЦЕННОСТНЫЕ ВЫЗОВЫ<br>СОВРЕМЕННОЙ ПОЛИТИКИ</h1>
-        <p class="menu-subtitle">Онлайн-игра для пары (25–40 мин) • «Основы российской государственности»</p>
+        <div class="course-tag">ОРГ • Раздел III • Семинар 6</div>
+        <h1 class="pixel-title">ТЕНИ ЛЕСА:<br>ЦЕННОСТНЫЕ ВЫЗОВЫ</h1>
+        <p class="menu-subtitle">Исследуй сумрачный лес, качайся на лианах, заглядывай в дупла и ветви.<br>Найди спрятанных злодеев и победи их знаниями из учебника РАНХиГС!</p>
       </div>
 
-      <div class="wood-menu">
-        <button id="btnOpenStudentJoin" class="wood-plank" type="button">
-          <span>▶ ВОЙТИ КАК СТУДЕНТ</span>
-        </button>
-        <button id="btnOpenHostCreate" class="wood-plank" type="button">
-          <span>★ ВЕДУЩИЙ (ЭКРАН КЛАССА)</span>
-        </button>
-        <button id="btnStartDemo" class="wood-plank highlight" type="button">
-          <span>⚡ ДЕМО-РЕЖИМ (1 КОМПЬЮТЕР)</span>
-        </button>
-        <button id="btnMenuGlossary" class="wood-plank secondary" type="button">
-          <span>📜 УЧЕБНИК: КЛЮЧЕВЫЕ ПОНЯТИЯ</span>
-        </button>
+      <div class="menu-buttons">
+        <button id="btnPlaySetup" class="slate-btn wide" type="button">» ИГРАТЬ В ЛЕСУ</button>
+        <button id="btnMenuLeaderboard" class="slate-btn wide" type="button">☰ ТАБЕЛЬ ИГРОКОВ</button>
+        <button id="btnMenuGlossary" class="slate-btn wide" type="button">? ИНСТРУКЦИЯ И ШПАРГАЛКА</button>
+        <button id="btnMenuIntro" class="slate-btn wide" type="button">🎬 СМОТРЕТЬ ЗАСТАВКУ</button>
       </div>
     </section>
 
-    <!-- ЭКРАН 2: Вход студента -->
-    <section id="screenJoin" class="screen hidden">
-      <div class="scroll-panel narrow">
-        <h2 class="pixel-heading">ПОДКЛЮЧЕНИЕ К СЕМИНАРУ</h2>
-        <div class="form-group">
-          <label for="inputRoomCode">Код комнаты (с экрана преподавателя)</label>
-          <input id="inputRoomCode" type="text" maxlength="4" placeholder="Например: A7K2" autocomplete="off">
+    <!-- ЭКРАН ЗАСТАВКИ (5 сцен, 1280x720, 16:9) -->
+    <section id="screenCutscene" class="screen cutscene-screen hidden">
+      <div class="cutscene-frame">
+        <canvas id="cutsceneCanvas" width="1280" height="720"></canvas>
+        <div id="cutsceneDialogue" class="cutscene-dialogue hidden">
+          <div id="cutsceneSpeaker" class="cutscene-speaker"></div>
+          <div id="cutsceneText" class="cutscene-text"></div>
         </div>
-        <div class="form-group">
-          <label for="inputStudentName">Имя и фамилия</label>
-          <input id="inputStudentName" type="text" maxlength="24" placeholder="Например: Анна Соколова" autocomplete="off">
+        <div class="cutscene-controls">
+          <span class="cutscene-badge">ТЕНИ ЛЕСА • ПРОЛОГ</span>
+          <button id="btnSkipCutscene" class="slate-btn" type="button">» Пропустить</button>
         </div>
+      </div>
+    </section>
+
+    <!-- ЭКРАН 2: Вход в сумрачный лес (только имя, герой — Тень с белыми глазами) -->
+    <section id="screenSetup" class="screen setup-screen hidden">
+      <div class="dark-panel setup-card">
+        <h2 class="pixel-heading">ВХОД В СУМРАЧНЫЙ ЛЕС</h2>
         <div class="form-group">
-          <label>Выберите своего пиксельного героя (16×32)</label>
-          <div id="avatarPicker" class="avatar-picker"></div>
-          <label class="cloak-toggle">
-            <input id="inputHasCloak" type="checkbox" checked>
-            <span>Надеть красный плащ исследователя</span>
-          </label>
+          <label for="inputPlayerName">Имя и фамилия (для итогового табеля)</label>
+          <input id="inputPlayerName" type="text" maxlength="24" placeholder="Например: Анастасия Волкова" autocomplete="off">
         </div>
-        <div class="form-group">
-          <label>Выберите питомца-спутника</label>
-          <div id="petPicker" class="pet-picker"></div>
-        </div>
-        <div id="joinError" class="error-box hidden"></div>
+        <p class="muted-note">
+          Твой герой — маленькая тень со светящимися белыми глазами.<br>
+          У тебя <strong>5 свитков</strong>. Ищи спрятанных злодеев в дуплах, на ветках и за лианами.<br>
+          <strong>Управление:</strong> <code>A / D</code> или <code>◄ / ►</code> — шаг, <code>W / ↑ / Пробел</code> — прыжок и прыжок с лианы, <code>W / S</code> — вверх/вниз по лиане.
+        </p>
+        <div id="setupError" class="error-box hidden"></div>
         <div class="btn-row">
-          <button id="btnBackFromJoin" class="pixel-btn ghost" type="button">Назад</button>
-          <button id="btnSubmitJoin" class="pixel-btn primary" type="button">Войти в комнату</button>
+          <button id="btnBackFromSetup" class="slate-btn" type="button">« Назад</button>
+          <button id="btnStartForest" class="slate-btn" type="button">✓ Войти в лес</button>
         </div>
       </div>
     </section>
 
-    <!-- ЭКРАН 3: Основная игровая сцена (и для студента, и для ведущего) -->
+    <!-- ЭКРАН 3: Полноэкранный лес -->
     <section id="screenGame" class="screen hidden">
-      <div class="game-layout">
-        <!-- Пиксельная сцена -->
-        <div class="scene-card">
-          <canvas id="sceneCanvas" width="760" height="230"></canvas>
-          <div id="sceneCaption" class="scene-caption"></div>
+      <div class="forest-stage">
+        <div class="canvas-frame">
+          <canvas id="forestCanvas" width="960" height="500"></canvas>
+          <div id="toastBanner" class="toast-banner hidden"></div>
+
+          <!-- Оверлей ПАУЗЫ -->
+          <div id="pauseOverlay" class="quiz-overlay hidden">
+            <div class="dark-panel" style="text-align:center;min-width:300px">
+              <h2 class="pixel-heading">⏸ ПАУЗА</h2>
+              <p class="muted-note">Игра приостановлена.</p>
+              <button id="btnResumeFromOverlay" class="slate-btn" type="button">» Продолжить</button>
+            </div>
+          </div>
+
+          <!-- Всплывающее окно вопроса В СТИЛЕ UNDERTALE -->
+          <div id="quizOverlay" class="quiz-overlay hidden">
+            <div class="ut-dialogue-box">
+              <div class="ut-dialogue-top">
+                <canvas id="villainPortrait" width="84" height="84"></canvas>
+                <div class="ut-dialogue-text-col">
+                  <div class="ut-dialogue-meta">
+                    <span id="quizVillainName" class="ut-speaker">Злодей</span>
+                    <span id="quizTopic" class="ut-topic">Тема</span>
+                  </div>
+                  <div id="quizHideSpot" class="ut-hidespot"></div>
+                  <div id="quizPrompt" class="ut-prompt"></div>
+                </div>
+              </div>
+              <div id="quizOptions" class="ut-options"></div>
+              <div id="quizFeedback" class="hidden"></div>
+            </div>
+          </div>
+
+          <!-- Оверлей боя в стиле Undertale -->
+          <div id="battleOverlay" class="quiz-overlay battle-overlay-dark hidden">
+            <div class="battle-panel">
+              <div class="battle-top">
+                <span class="pixel-heading" style="color:#ffd166;margin:0" id="battleTitle">⚔ БИТВА В ТЕМНОТЕ</span>
+                <span id="battleTimer" class="hud-chip accent">АТАКА</span>
+              </div>
+              <p class="battle-hint" id="battleHint">Двигай сердце (WASD или стрелки), чтобы увернуться!</p>
+              <canvas id="battleCanvas" width="540" height="290"></canvas>
+              <div id="battleStatus" class="battle-status">Приготовься...</div>
+              <div id="utActionBar" class="ut-action-bar">
+                <button id="btnUtFight" class="ut-btn" type="button">
+                  <span class="ut-icon">⚔</span><span>FIGHT</span>
+                </button>
+                <button id="btnUtAct" class="ut-btn" type="button">
+                  <span class="ut-icon">🔊</span><span>ACT</span>
+                </button>
+                <button id="btnUtItem" class="ut-btn" type="button">
+                  <span class="ut-icon">🎒</span><span>ITEM</span>
+                </button>
+                <button id="btnUtMercy" class="ut-btn" type="button">
+                  <span class="ut-icon">✕</span><span>MERCY</span>
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
 
-        <!-- Панель управления Ведущего (только для преподавателя / демо) -->
-        <div id="hostControls" class="host-bar hidden">
-          <div class="host-info">
-            <span>Участников: <strong id="hostPlayerCount">0</strong></span>
-            <span>Ответили: <strong id="hostAnsweredCount">0 / 0</strong></span>
+        <!-- Нижняя панель управления -->
+        <div class="controls-bar">
+          <div class="pad-group">
+            <button class="slate-btn icon-only pad-btn" data-key="ArrowLeft" type="button">◄</button>
+            <button class="slate-btn icon-only pad-btn" data-key="ArrowUp" type="button">▲</button>
+            <button class="slate-btn icon-only pad-btn" data-key="ArrowDown" type="button">▼</button>
+            <button class="slate-btn icon-only pad-btn" data-key="ArrowRight" type="button">►</button>
           </div>
-          <div class="host-actions">
-            <button id="btnHostPrev" class="pixel-btn ghost" type="button">← Назад</button>
-            <button id="btnHostGoblin" class="pixel-btn warning" type="button">👾 Вброс Гоблина</button>
-            <button id="btnHostNext" class="pixel-btn primary" type="button">Следующий этап →</button>
+          <div class="controls-tip">
+            Ищи светящиеся глаза в дуплах, на ветвях и за лианами! Прыгни на лиану, чтобы раскачаться.
           </div>
+          <button class="slate-btn pad-btn" data-key="Space" type="button">ПРЫЖОК / ЛИАНА</button>
         </div>
-
-        <!-- Основная карточка действия (меняется в зависимости от фазы) -->
-        <main id="stageBody" class="scroll-panel main-stage"></main>
       </div>
     </section>
 
-    <!-- МОДАЛКА: Справочник по учебнику РАНХиГС -->
-    <div id="modalGlossary" class="modal hidden">
-      <div class="scroll-panel modal-card">
-        <div class="modal-head">
-          <h2 class="pixel-heading">СВИТОК ПОНЯТИЙ (ОРГ • РАЗДЕЛ III)</h2>
-          <button id="btnCloseGlossary" class="mini-btn danger" type="button">✕</button>
+    <!-- ЭКРАН 4: Табель результатов -->
+    <section id="screenLeaderboard" class="screen hidden">
+      <div class="dark-panel">
+        <div id="personalResultBanner" class="hidden"></div>
+        <h2 class="pixel-heading">☰ ТАБЕЛЬ РЕЗУЛЬТАТОВ СЕМИНАРА</h2>
+        <p class="muted-note">Выше стоят те, кто нейтрализовал больше злодеев и сохранил больше свитков.</p>
+        <div id="leaderboardTableWrap" class="table-wrap"></div>
+        <div id="mistakesReviewBox" class="mistakes-box hidden"></div>
+        <div class="btn-row" style="justify-content:space-between;margin-top:16px">
+          <button id="btnBoardToMenu" class="slate-btn" type="button">« Меню</button>
+          <button id="btnPlayAgain" class="slate-btn" type="button">» Новая попытка (новые вопросы)</button>
         </div>
-        <p class="muted-note">По учебному пособию «Основы российской государственности» (под ред. С. В. Перевезенцева, ИД «Дело» РАНХиГС).</p>
+      </div>
+    </section>
+
+    <!-- МОДАЛКА: Инструкция и Шпаргалка -->
+    <div id="modalGlossary" class="modal hidden">
+      <div class="dark-panel modal-card">
+        <div class="modal-head">
+          <h2 class="pixel-heading">? ИНСТРУКЦИЯ И ШПАРГАЛКА (ОРГ)</h2>
+          <button id="btnCloseGlossary" class="slate-btn icon-only" type="button">✕</button>
+        </div>
+
+        <div class="guide-box">
+          <h3 class="pixel-heading" style="font-size:1.15rem;margin-bottom:8px;color:#ffd166">🎮 КАК ИГРАТЬ И МЕХАНИКИ БОЯ</h3>
+          <p class="muted-note" style="margin-top:0">
+            Исследуй лес, перепрыгивай тёмные корни-шипы, прыгай по веткам и раскачивайся на лианах (<code>WASD</code> / стрелки / <code>Пробел</code>). Ищи 6 спрятанных злодеев.
+            Верный ответ нейтрализует злодея (<strong>+100 очков</strong>) и осветляет лес. Ошибка начинает <strong>битву в стиле Undertale</strong>: вверху отображаются <strong>5 свитков</strong>, а в бою ты уворачиваешься <strong>тёмным сердцем</strong>.
+            <span style="color:#36c9ff">Голубые атаки</span> не бьют, если ты <strong>стоишь на месте</strong>; <span style="color:#ff8c24">оранжевые</span> — если ты <strong>двигаешься</strong>!
+          </p>
+          <div class="guide-grid">
+            <div class="guide-card">
+              <strong style="color:#ff7f27">⚔ FIGHT (Бой)</strong>
+              <div>Наносит удар по злодею и открывает новый вопрос для победы над ним.</div>
+            </div>
+            <div class="guide-card">
+              <strong style="color:#ff7f27">🔊 ACT (Анализ)</strong>
+              <div>Даёт подсказку из учебника РАНХиГС, убирает <strong>1 неверный вариант ответа (50/50)</strong> и ослабляет атаки врага на 30%.</div>
+            </div>
+            <div class="guide-card">
+              <strong style="color:#ff7f27">🎒 ITEM (Предмет)</strong>
+              <div>Чай РАНХиГС: восстанавливает <strong>+1 свиток</strong> прямо во время битвы (1 заряд за забег).</div>
+            </div>
+            <div class="guide-card">
+              <strong style="color:#ff7f27">✕ MERCY (Пощада)</strong>
+              <div>Позволяет отступить от злодея обратно в лес, чтобы вернуться к нему позже с новым вопросом.</div>
+            </div>
+          </div>
+        </div>
+
+        <p class="muted-note">Пособие «Основы российской государственности» (под ред. С. В. Перевезенцева, ИД «Дело» РАНХиГС):</p>
         <div id="glossaryList" class="glossary-list"></div>
       </div>
     </div>
   </div>
 
-  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" defer></script>
-  <script src="./js/gameDataBrowser.js"></script>
-  <script src="./js/p2pEngine.js"></script>
-  <script src="./js/pixelArt.js"></script>
-  <script src="./js/client.js"></script>
+  <script src="./js/gameDataBrowser.js?v=28"></script>
+  <script src="./js/pixelArt.js?v=28"></script>
+  <script src="./js/introCutscene.js?v=28"></script>
+  <script src="./js/client.js?v=28"></script>
 </body>
 </html>

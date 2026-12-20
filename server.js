@@ -1,6 +1,6 @@
 /**
- * Лёгкий сервер без внешних зависимостей для проведения онлайн-игры в компьютерном классе.
- * Работает на встроенных модулях Node.js (http + SSE + статические файлы).
+ * Сервер для RPG-игры «ОРГ: Эпицентр Смыслов» (Семинар 6).
+ * Отдаёт статику из public/, выдаёт случайный набор вопросов и хранит общий табель лидеров.
  */
 
 const http = require('http');
@@ -9,7 +9,7 @@ const path = require('path');
 const os = require('os');
 const { URL } = require('url');
 const gameData = require('./src/gameData');
-const { GameStore } = require('./src/gameEngine');
+const { MAX_HEARTS, drawRandomRun, drawSingleRandomQuestion, evaluateAnswer, LeaderboardStore } = require('./src/gameEngine');
 
 const PORT = Number(process.env.PORT) || 3000;
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -46,7 +46,10 @@ function readJsonBody(req) {
 }
 
 function sendJson(res, status, data) {
-  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store, no-cache, must-revalidate'
+  });
   res.end(JSON.stringify(data));
 }
 
@@ -63,12 +66,15 @@ function serveStatic(reqPath, res) {
       return res.end('Not found');
     }
     const ext = path.extname(fullPath);
-    res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' });
+    res.writeHead(200, {
+      'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
+      'Cache-Control': 'no-store, no-cache, must-revalidate'
+    });
     res.end(content);
   });
 }
 
-function createServer(store = new GameStore()) {
+function createServer(leaderboard = new LeaderboardStore()) {
   return http.createServer(async (req, res) => {
     const parsed = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
     const pathname = parsed.pathname;
@@ -78,76 +84,32 @@ function createServer(store = new GameStore()) {
         return sendJson(res, 200, gameData);
       }
 
-      if (req.method === 'POST' && pathname === '/api/room/create') {
-        const body = await readJsonBody(req);
-        const created = store.createRoom(body.hostName || 'Преподаватель');
+      if (req.method === 'GET' && pathname === '/api/run') {
+        const exclude = (parsed.searchParams.get('exclude') || '').split(',').filter(Boolean);
         return sendJson(res, 200, {
-          ...created,
-          state: store.getPublicState(created.code)
+          maxHearts: MAX_HEARTS,
+          run: drawRandomRun(6, exclude)
         });
       }
 
-      if (req.method === 'POST' && pathname === '/api/room/join') {
+      if (req.method === 'GET' && pathname === '/api/question') {
+        const exclude = (parsed.searchParams.get('exclude') || '').split(',').filter(Boolean);
+        return sendJson(res, 200, { question: drawSingleRandomQuestion(exclude) });
+      }
+
+      if (req.method === 'POST' && pathname === '/api/evaluate') {
         const body = await readJsonBody(req);
-        const joined = store.joinStudent(body.code, body.name, body.avatarId, body.petId, body.hasCloak);
-        return sendJson(res, 200, {
-          ...joined,
-          state: store.getPublicState(joined.roomCode, joined.studentId)
-        });
+        return sendJson(res, 200, evaluateAnswer(body.questionId, body.optionId));
       }
 
-      if (req.method === 'GET' && pathname === '/api/room/state') {
-        const code = parsed.searchParams.get('code');
-        const studentId = parsed.searchParams.get('studentId');
-        const state = store.getPublicState(code, studentId);
-        if (!state) return sendJson(res, 404, { error: 'Комната не найдена' });
-        return sendJson(res, 200, state);
+      if (req.method === 'GET' && pathname === '/api/leaderboard') {
+        return sendJson(res, 200, { entries: leaderboard.getTop(30) });
       }
 
-      if (req.method === 'POST' && pathname === '/api/host/phase') {
+      if (req.method === 'POST' && pathname === '/api/leaderboard') {
         const body = await readJsonBody(req);
-        const state = store.setPhase(body.code, body.hostToken, body.directionOrPhase);
-        return sendJson(res, 200, state);
-      }
-
-      if (req.method === 'POST' && pathname === '/api/host/goblin') {
-        const body = await readJsonBody(req);
-        const alert = store.triggerGoblin(body.code, body.hostToken, body.message);
-        return sendJson(res, 200, { ok: true, alert });
-      }
-
-      if (req.method === 'POST' && pathname === '/api/student/action') {
-        const body = await readJsonBody(req);
-        const state = store.submitStudentAction(body.code, body.studentId, body.payload);
-        return sendJson(res, 200, state);
-      }
-
-      if (req.method === 'GET' && pathname === '/api/events') {
-        const code = parsed.searchParams.get('code');
-        const studentId = parsed.searchParams.get('studentId');
-        const state = store.getPublicState(code, studentId);
-        if (!state) return sendJson(res, 404, { error: 'Комната не найдена' });
-
-        res.writeHead(200, {
-          'Content-Type': 'text/event-stream; charset=utf-8',
-          'Cache-Control': 'no-cache',
-          Connection: 'keep-alive'
-        });
-        res.write(`data: ${JSON.stringify(state)}\n\n`);
-        const detach = store.addListener(code, studentId, res);
-        const heartbeat = setInterval(() => {
-          try {
-            res.write(': ping\n\n');
-          } catch {
-            clearInterval(heartbeat);
-          }
-        }, 20000);
-
-        req.on('close', () => {
-          clearInterval(heartbeat);
-          if (detach) detach();
-        });
-        return;
+        const saved = leaderboard.addEntry(body);
+        return sendJson(res, 200, { saved, entries: leaderboard.getTop(30) });
       }
 
       if (req.method === 'GET') {
@@ -177,10 +139,10 @@ function getLocalIps() {
 if (require.main === module) {
   const server = createServer();
   server.listen(PORT, '0.0.0.0', () => {
-    console.log(`\n[ОРГ: Эпицентр Смыслов] Сервер запущен!`);
+    console.log(`\n[ОРГ: Эпицентр Смыслов — RPG] Сервер запущен!`);
     console.log(`- Локально: http://localhost:${PORT}`);
     for (const ip of getLocalIps()) {
-      console.log(`- Для компьютеров в классе: http://${ip}:${PORT}`);
+      console.log(`- В сети: http://${ip}:${PORT}`);
     }
     console.log('');
   });

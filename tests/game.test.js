@@ -1,84 +1,93 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { GameStore } = require('../src/gameEngine');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const gameData = require('../src/gameData');
+const {
+  MAX_HEARTS,
+  POINTS_CORRECT,
+  drawRandomRun,
+  drawSingleRandomQuestion,
+  evaluateAnswer,
+  calculateResult,
+  LeaderboardStore
+} = require('../src/gameEngine');
 
-test('Жизненный цикл комнаты: создание, вход студента и переключение фаз', () => {
-  const store = new GameStore();
-  const { code, hostToken } = store.createRoom('Преподаватель');
-  assert.equal(code.length, 4);
-
-  const { studentId } = store.joinStudent(code, 'Иван Петров', 'scholar', 'bat', true);
-  let state = store.getPublicState(code, studentId);
-  assert.equal(state.phase, 'lobby');
-  assert.equal(state.studentCount, 1);
-  assert.equal(state.self.petId, 'bat');
-  assert.equal(state.self.hasCloak, true);
-
-  state = store.setPhase(code, hostToken, 'next');
-  assert.equal(state.phase, 'act1_q1');
+test('drawRandomRun формирует 6 спрятанных злодеев с уникальными случайными вопросами', () => {
+  const run = drawRandomRun(6);
+  assert.equal(run.length, 6);
+  const questionIds = new Set(run.map((item) => item.question.id));
+  assert.equal(questionIds.size, 6);
 });
 
-test('Акт I: начисление баллов только за правильный разбор общественного мнения', () => {
-  const store = new GameStore();
-  const { code, hostToken } = store.createRoom();
-  const { studentId } = store.joinStudent(code, 'Анна', 'activist');
-
-  store.setPhase(code, hostToken, 'act1_q1');
-  let state = store.submitStudentAction(code, studentId, { type: 'act1_answer', optionId: 'b' });
-  assert.equal(state.self.score, 15);
-
-  // Повторный ответ в том же кейсе не удваивает баллы
-  state = store.submitStudentAction(code, studentId, { type: 'act1_answer', optionId: 'b' });
-  assert.equal(state.self.score, 15);
+test('drawSingleRandomQuestion возвращает новый вопрос, исключая уже использованные', () => {
+  const lastIdx = gameData.QUESTION_BANK.length - 1;
+  const used = gameData.QUESTION_BANK.slice(0, lastIdx).map((q) => q.id);
+  const next = drawSingleRandomQuestion(used);
+  assert.equal(next.id, gameData.QUESTION_BANK[lastIdx].id);
 });
 
-test('Акт II: фиксация сдвига сознания (личное -> группа -> масса) и значок иммунитета', () => {
-  const store = new GameStore();
-  const { code, hostToken } = store.createRoom();
-  const s1 = store.joinStudent(code, 'Устойчивый', 'scholar');
-  const s2 = store.joinStudent(code, 'Конформист', 'blogger');
+test('evaluateAnswer корректно проверяет ответ и начисляет баллы', () => {
+  const q = gameData.QUESTION_BANK[0];
+  const ok = evaluateAnswer(q.id, q.correctId);
+  assert.equal(ok.isCorrect, true);
+  assert.equal(ok.points, POINTS_CORRECT);
 
-  store.setPhase(code, hostToken, 'act2_d1_w1');
-  store.submitStudentAction(code, s1.studentId, { type: 'act2_vote', optionId: 'a' });
-  store.submitStudentAction(code, s2.studentId, { type: 'act2_vote', optionId: 'a' });
-
-  store.setPhase(code, hostToken, 'act2_d1_w2');
-  store.submitStudentAction(code, s1.studentId, { type: 'act2_vote', optionId: 'a' });
-  store.submitStudentAction(code, s2.studentId, { type: 'act2_vote', optionId: 'b' });
-
-  store.setPhase(code, hostToken, 'act2_d1_w3');
-  const st1 = store.submitStudentAction(code, s1.studentId, { type: 'act2_vote', optionId: 'a' });
-  store.submitStudentAction(code, s2.studentId, { type: 'act2_vote', optionId: 'b' });
-
-  assert.ok(st1.self.badges.includes('Иммунитет к толпе'));
-
-  const reveal = store.setPhase(code, hostToken, 'act2_d1_reveal');
-  assert.equal(reveal.analytics.totalCompleted, 2);
-  assert.equal(reveal.analytics.shiftedCount, 1);
+  const wrongId = q.options.find((o) => o.id !== q.correctId).id;
+  const bad = evaluateAnswer(q.id, wrongId);
+  assert.equal(bad.isCorrect, false);
+  assert.equal(bad.points, 0);
+  assert.ok(bad.explanation.length > 10);
 });
 
-test('Акт III и Финал: контр-пост, лайки и генерация отчёта для СДО', () => {
-  const store = new GameStore();
-  const { code, hostToken } = store.createRoom();
-  const s1 = store.joinStudent(code, 'Мария', 'analyst');
-  const s2 = store.joinStudent(code, 'Павел', 'coder');
-
-  store.setPhase(code, hostToken, 'act3_counter');
-  store.submitStudentAction(code, s1.studentId, {
-    type: 'act3_counter',
-    pillarId: 'society',
-    text: 'Вместе мы строим сильное общество, где личный успех усиливает общее благо!'
+test('calculateResult и LeaderboardStore ставят выше тех, кто нейтрализовал всех и не потерял сердца', () => {
+  const board = new LeaderboardStore();
+  board.addEntry({
+    name: 'С потерями',
+    neutralizedCount: 6,
+    totalVillains: 6,
+    heartsLeft: 3,
+    maxHearts: MAX_HEARTS
+  });
+  board.addEntry({
+    name: 'Без потерь',
+    neutralizedCount: 6,
+    totalVillains: 6,
+    heartsLeft: MAX_HEARTS,
+    maxHearts: MAX_HEARTS
+  });
+  board.addEntry({
+    name: 'Частично',
+    neutralizedCount: 4,
+    totalVillains: 6,
+    heartsLeft: 5,
+    maxHearts: MAX_HEARTS
   });
 
-  store.setPhase(code, hostToken, 'act3_vote');
-  store.submitStudentAction(code, s2.studentId, {
-    type: 'act3_like',
-    targetStudentId: s1.studentId
-  });
+  const top = board.getTop(10);
+  assert.equal(top[0].name, 'Без потерь');
+  assert.equal(top[0].flawless, true);
+  assert.equal(top[0].gradeLabel, 'Отлично (5+)');
+  assert.equal(top[1].name, 'С потерями');
+  assert.equal(top[2].name, 'Частично');
 
-  const finalState = store.setPhase(code, hostToken, 'final');
-  const s1Final = store.getPublicState(code, s1.studentId);
-  assert.equal(finalState.counterPosts[0].likes, 1);
-  assert.ok(s1Final.self.lmsReport.includes('ОРГ — Семинар 6'));
-  assert.ok(s1Final.self.lmsReport.includes('Общество'));
+  const defeated = calculateResult({
+    name: 'Проигравший',
+    neutralizedCount: 2,
+    totalVillains: 6,
+    heartsLeft: 0,
+    maxHearts: MAX_HEARTS
+  });
+  assert.equal(defeated.gradeLabel, 'Поражение (2)');
+});
+
+test('Статический бандл gameDataBrowser.js синхронизирован с src/gameData.js', () => {
+  const code = fs.readFileSync(path.join(__dirname, '../public/js/gameDataBrowser.js'), 'utf8');
+  const sandbox = { window: {} };
+  vm.runInNewContext(code, sandbox);
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(sandbox.window.ORG_CONTENT)),
+    JSON.parse(JSON.stringify(gameData))
+  );
 });
