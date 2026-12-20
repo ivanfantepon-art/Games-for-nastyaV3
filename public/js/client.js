@@ -1680,13 +1680,16 @@
   }
 
   async function init() {
-    try {
-      const res = await fetch('/api/content');
-      if (res.ok) {
-        app.content = await res.json();
-        app.hasServer = true;
-      }
-    } catch { /* static mode */ }
+    const isStaticHost = window.location.hostname.endsWith('.github.io') || window.location.protocol === 'file:';
+    if (!isStaticHost) {
+      try {
+        const res = await fetch('/api/content');
+        if (res.ok) {
+          app.content = await res.json();
+          app.hasServer = true;
+        }
+      } catch { /* static mode */ }
+    }
 
     if (!app.content) {
       app.content = window.ORG_CONTENT;
