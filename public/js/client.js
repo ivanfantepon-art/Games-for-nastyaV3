@@ -402,7 +402,7 @@
     saveSeenQuestionIds(seen);
   }
 
-  async function startForestRun() {
+  function startForestRun() {
     const totalQuestions = getTotalQuestionsCount();
     let excludeIds = getSeenQuestionIds();
     if (excludeIds.length >= totalQuestions) {
@@ -410,25 +410,8 @@
       saveSeenQuestionIds(excludeIds);
     }
 
-    let runData = null;
-    if (serverHasLatestQuestions()) {
-      try {
-        const res = await fetchWithTimeout(`/api/run?exclude=${encodeURIComponent(excludeIds.join(','))}&t=${Date.now()}`, { cache: 'no-store' }, 1400);
-        if (res.ok) {
-          const json = await res.json();
-          const candidate = json.run;
-          const overlapsSeen = candidate && excludeIds.length <= totalQuestions - 6 && candidate.some((r) => excludeIds.includes(r.question.id));
-          if (!overlapsSeen) {
-            runData = candidate;
-            app.maxScrolls = json.maxHearts;
-          }
-        }
-      } catch { /* fallback */ }
-    }
-    if (!runData) {
-      runData = window.ORG_LOCAL_ENGINE.drawRandomRun(6, excludeIds);
-      app.maxScrolls = window.ORG_LOCAL_ENGINE.MAX_HEARTS;
-    }
+    const runData = window.ORG_LOCAL_ENGINE.drawRandomRun(6, excludeIds);
+    app.maxScrolls = window.ORG_LOCAL_ENGINE.MAX_HEARTS;
     runData.forEach((item) => {
       item.needsFreshQuestion = false;
       item.lockedForRematch = false;
@@ -520,11 +503,19 @@
       keep.forEach((id) => excludeSet.add(id));
     }
     const excludeList = [...excludeSet];
-    const q = window.ORG_LOCAL_ENGINE.drawSingleRandomQuestion(excludeList);
-    if (!app.usedQuestionIds.includes(q.id)) {
-      app.usedQuestionIds.push(q.id);
+    let q = window.ORG_LOCAL_ENGINE && window.ORG_LOCAL_ENGINE.drawSingleRandomQuestion
+      ? window.ORG_LOCAL_ENGINE.drawSingleRandomQuestion(excludeList)
+      : null;
+    if (!q || !Array.isArray(q.options) || !q.options.length) {
+      const bank = (window.ORG_CONTENT && window.ORG_CONTENT.QUESTION_BANK) || [];
+      q = bank[Math.floor(Math.random() * bank.length)];
     }
-    markQuestionSeen(q.id);
+    if (q && q.id) {
+      if (!app.usedQuestionIds.includes(q.id)) {
+        app.usedQuestionIds.push(q.id);
+      }
+      try { markQuestionSeen(q.id); } catch { /* ignore */ }
+    }
     return q;
   }
 
@@ -535,27 +526,30 @@
       entry.answering = false;
       app.revealedIds.add(entry.villain.id);
       app.keys.clear();
-      if (document.activeElement && typeof document.activeElement.blur === 'function') {
-        document.activeElement.blur();
-      }
-      playTone(520, 0.12, 'triangle');
+      try {
+        if (document.activeElement && typeof document.activeElement.blur === 'function') {
+          document.activeElement.blur();
+        }
+      } catch { /* ignore */ }
+      try { playTone(520, 0.12, 'triangle'); } catch { /* ignore */ }
 
-      if (!entry.question || (entry.needsFreshQuestion && !entry.lockedForRematch)) {
+      const hasValidQuestion = entry.question && Array.isArray(entry.question.options) && entry.question.options.length > 0;
+      if (!hasValidQuestion || (entry.needsFreshQuestion && !entry.lockedForRematch)) {
         entry.question = drawReplacementQuestionSync(entry.question ? entry.question.id : null);
       }
       entry.lockedForRematch = false;
       entry.needsFreshQuestion = false;
 
       const { villain, question } = entry;
-      markQuestionSeen(question.id);
-      if (!app.usedQuestionIds.includes(question.id)) {
+      try { markQuestionSeen(question.id); } catch { /* ignore */ }
+      if (question.id && !app.usedQuestionIds.includes(question.id)) {
         app.usedQuestionIds.push(question.id);
       }
       const usedActBoost = Boolean(entry.fiftyFifty);
-      let visibleOptions = question.options;
-      if (usedActBoost && question.options.length > 2) {
-        const correctOpt = question.options.find((o) => o.id === question.correctId);
-        const wrongOpts = question.options.filter((o) => o.id !== question.correctId);
+      let visibleOptions = Array.isArray(question.options) ? question.options : [];
+      if (usedActBoost && visibleOptions.length > 2) {
+        const correctOpt = visibleOptions.find((o) => o.id === question.correctId);
+        const wrongOpts = visibleOptions.filter((o) => o.id !== question.correctId);
         const oneWrong = wrongOpts[Math.floor(Math.random() * wrongOpts.length)];
         if (correctOpt && oneWrong) {
           visibleOptions = Math.random() > 0.5 ? [correctOpt, oneWrong] : [oneWrong, correctOpt];
@@ -563,13 +557,21 @@
       }
       entry.fiftyFifty = false;
 
-      window.PixelArt.renderVillainPortrait(el.villainPortrait, villain.sprite);
-      el.quizTopic.textContent = question.topic;
-      el.quizVillainName.textContent = `* ${villain.name}`;
+      try {
+        window.PixelArt.renderVillainPortrait(el.villainPortrait, villain.sprite);
+      } catch { /* ignore portrait glitch */ }
+
+      el.quizTopic.textContent = question.topic || 'ОРГ • Семинар 6';
+      el.quizVillainName.textContent = `* ${villain.name || 'Тень леса'}`;
+      const explText = String(question.explanation || 'Опирайся на ключевые понятия учебника РАНХиГС.');
       el.quizHideSpot.textContent = usedActBoost
-        ? `⚡ Анализ ACT: 1 неверный ответ убран! Подсказка: ${question.explanation.slice(0, 82)}...`
-        : villain.hideSpot;
-      startTypewriter(question.prompt);
+        ? `⚡ Анализ ACT: 1 неверный ответ убран! Подсказка: ${explText.slice(0, 82)}...`
+        : (villain.hideSpot || '');
+      try {
+        startTypewriter(question.prompt || '');
+      } catch {
+        el.quizPrompt.textContent = `* ${question.prompt || ''}`;
+      }
       el.quizFeedback.classList.add('hidden');
       el.quizFeedback.innerHTML = '';
 
@@ -593,7 +595,7 @@
       el.quizOverlay.classList.add('hidden');
       el.battleOverlay.classList.add('hidden');
       app.player.hurtCooldown = 45;
-      showToast('Сбой открытия диалога — попробуй подойти снова!');
+      showToast(`Сбой диалога (${err && err.message ? err.message : 'повтори подход'})`);
     }
   }
 
