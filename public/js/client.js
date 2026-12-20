@@ -299,10 +299,23 @@
     return trimmed;
   }
 
+  async function fetchWithTimeout(url, options = {}, timeoutMs = 1500) {
+    if (typeof AbortController === 'undefined') {
+      return fetch(url, options);
+    }
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      return await fetch(url, { ...options, signal: ctrl.signal });
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   async function fetchLeaderboard() {
     if (app.hasServer) {
       try {
-        const res = await fetch('/api/leaderboard');
+        const res = await fetchWithTimeout('/api/leaderboard', {}, 1500);
         if (res.ok) {
           const data = await res.json();
           return data.entries || [];
@@ -323,11 +336,11 @@
     };
     if (app.hasServer) {
       try {
-        const res = await fetch('/api/leaderboard', {
+        const res = await fetchWithTimeout('/api/leaderboard', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload)
-        });
+        }, 1800);
         if (res.ok) {
           const json = await res.json();
           app.lastRecord = json.saved;
@@ -400,7 +413,7 @@
     let runData = null;
     if (serverHasLatestQuestions()) {
       try {
-        const res = await fetch(`/api/run?exclude=${encodeURIComponent(excludeIds.join(','))}&t=${Date.now()}`, { cache: 'no-store' });
+        const res = await fetchWithTimeout(`/api/run?exclude=${encodeURIComponent(excludeIds.join(','))}&t=${Date.now()}`, { cache: 'no-store' }, 1400);
         if (res.ok) {
           const json = await res.json();
           const candidate = json.run;
@@ -416,6 +429,12 @@
       runData = window.ORG_LOCAL_ENGINE.drawRandomRun(6, excludeIds);
       app.maxScrolls = window.ORG_LOCAL_ENGINE.MAX_HEARTS;
     }
+    runData.forEach((item) => {
+      item.needsFreshQuestion = false;
+      item.lockedForRematch = false;
+      item.fiftyFifty = false;
+      item.answering = false;
+    });
 
     app.run = runData;
     app.usedQuestionIds = [];
@@ -489,109 +508,107 @@
     }, 22);
   }
 
-  async function wakeVillain(entry) {
-    app.activeEntry = entry;
-    app.revealedIds.add(entry.villain.id);
-    app.keys.clear();
-    playTone(520, 0.12, 'triangle');
-
-    if (!entry.lockedForRematch) {
-      entry.question = await drawReplacementQuestion();
-    }
-    entry.lockedForRematch = false;
-
-    const { villain, question } = entry;
-    markQuestionSeen(question.id);
-    if (!app.usedQuestionIds.includes(question.id)) {
-      app.usedQuestionIds.push(question.id);
-    }
-    const usedActBoost = Boolean(entry.fiftyFifty);
-    let visibleOptions = question.options;
-    if (usedActBoost && question.options.length > 2) {
-      const correctOpt = question.options.find((o) => o.id === question.correctId);
-      const wrongOpts = question.options.filter((o) => o.id !== question.correctId);
-      const oneWrong = wrongOpts[Math.floor(Math.random() * wrongOpts.length)];
-      visibleOptions = Math.random() > 0.5 ? [correctOpt, oneWrong] : [oneWrong, correctOpt];
-    }
-    entry.fiftyFifty = false;
-
-    window.PixelArt.renderVillainPortrait(el.villainPortrait, villain.sprite);
-    el.quizTopic.textContent = question.topic;
-    el.quizVillainName.textContent = `* ${villain.name}`;
-    el.quizHideSpot.textContent = usedActBoost
-      ? `⚡ Анализ ACT: 1 неверный ответ убран! Подсказка: ${question.explanation.slice(0, 82)}...`
-      : villain.hideSpot;
-    startTypewriter(question.prompt);
-    el.quizFeedback.classList.add('hidden');
-    el.quizFeedback.innerHTML = '';
-
-    el.quizOptions.innerHTML = visibleOptions
-      .map((opt) => `<button class="ut-choice-btn" data-opt="${opt.id}" type="button"><span>${escapeHtml(opt.text)}</span></button>`)
-      .join('');
-
-    el.quizOptions.querySelectorAll('[data-opt]').forEach((btn) => {
-      btn.addEventListener('click', () => handleQuizAnswer(btn.dataset.opt));
-    });
-
-    el.quizOverlay.classList.remove('hidden');
-  }
-
-  async function drawReplacementQuestion() {
+  function drawReplacementQuestionSync(avoidId = null) {
     const totalQuestions = getTotalQuestionsCount();
     const excludeSet = new Set([...app.usedQuestionIds, ...getSeenQuestionIds()]);
+    if (avoidId) excludeSet.add(avoidId);
     if (excludeSet.size >= totalQuestions) {
-      const keep = app.activeEntry && app.activeEntry.question ? [app.activeEntry.question.id] : [];
+      const keep = avoidId ? [avoidId] : [];
       saveSeenQuestionIds(keep);
       excludeSet.clear();
-      app.usedQuestionIds.forEach((id) => excludeSet.add(id));
-      if (excludeSet.size >= totalQuestions) {
-        app.usedQuestionIds = [...keep];
-        excludeSet.clear();
-        keep.forEach((id) => excludeSet.add(id));
-      }
+      app.usedQuestionIds = [...keep];
+      keep.forEach((id) => excludeSet.add(id));
     }
     const excludeList = [...excludeSet];
-
-    if (serverHasLatestQuestions()) {
-      try {
-        const res = await fetch(`/api/question?exclude=${encodeURIComponent(excludeList.join(','))}&t=${Date.now()}`, { cache: 'no-store' });
-        if (res.ok) {
-          const json = await res.json();
-          app.usedQuestionIds.push(json.question.id);
-          markQuestionSeen(json.question.id);
-          return json.question;
-        }
-      } catch { /* fallback */ }
-    }
     const q = window.ORG_LOCAL_ENGINE.drawSingleRandomQuestion(excludeList);
-    app.usedQuestionIds.push(q.id);
+    if (!app.usedQuestionIds.includes(q.id)) {
+      app.usedQuestionIds.push(q.id);
+    }
     markQuestionSeen(q.id);
     return q;
   }
 
-  async function handleQuizAnswer(optionId) {
+  function wakeVillain(entry) {
+    if (!entry || !entry.villain) return;
+    try {
+      app.activeEntry = entry;
+      entry.answering = false;
+      app.revealedIds.add(entry.villain.id);
+      app.keys.clear();
+      if (document.activeElement && typeof document.activeElement.blur === 'function') {
+        document.activeElement.blur();
+      }
+      playTone(520, 0.12, 'triangle');
+
+      if (!entry.question || (entry.needsFreshQuestion && !entry.lockedForRematch)) {
+        entry.question = drawReplacementQuestionSync(entry.question ? entry.question.id : null);
+      }
+      entry.lockedForRematch = false;
+      entry.needsFreshQuestion = false;
+
+      const { villain, question } = entry;
+      markQuestionSeen(question.id);
+      if (!app.usedQuestionIds.includes(question.id)) {
+        app.usedQuestionIds.push(question.id);
+      }
+      const usedActBoost = Boolean(entry.fiftyFifty);
+      let visibleOptions = question.options;
+      if (usedActBoost && question.options.length > 2) {
+        const correctOpt = question.options.find((o) => o.id === question.correctId);
+        const wrongOpts = question.options.filter((o) => o.id !== question.correctId);
+        const oneWrong = wrongOpts[Math.floor(Math.random() * wrongOpts.length)];
+        if (correctOpt && oneWrong) {
+          visibleOptions = Math.random() > 0.5 ? [correctOpt, oneWrong] : [oneWrong, correctOpt];
+        }
+      }
+      entry.fiftyFifty = false;
+
+      window.PixelArt.renderVillainPortrait(el.villainPortrait, villain.sprite);
+      el.quizTopic.textContent = question.topic;
+      el.quizVillainName.textContent = `* ${villain.name}`;
+      el.quizHideSpot.textContent = usedActBoost
+        ? `⚡ Анализ ACT: 1 неверный ответ убран! Подсказка: ${question.explanation.slice(0, 82)}...`
+        : villain.hideSpot;
+      startTypewriter(question.prompt);
+      el.quizFeedback.classList.add('hidden');
+      el.quizFeedback.innerHTML = '';
+
+      el.quizOptions.innerHTML = visibleOptions
+        .map((opt) => `<button class="ut-choice-btn" data-opt="${opt.id}" type="button"><span>${escapeHtml(opt.text)}</span></button>`)
+        .join('');
+
+      el.quizOptions.querySelectorAll('[data-opt]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          btn.blur();
+          handleQuizAnswer(btn.dataset.opt);
+        });
+      });
+
+      el.battleOverlay.classList.add('hidden');
+      el.quizOverlay.classList.remove('hidden');
+    } catch (err) {
+      console.error('Ошибка открытия диалога злодея:', err);
+      app.activeEntry = null;
+      app.battle = null;
+      el.quizOverlay.classList.add('hidden');
+      el.battleOverlay.classList.add('hidden');
+      app.player.hurtCooldown = 45;
+      showToast('Сбой открытия диалога — попробуй подойти снова!');
+    }
+  }
+
+  function handleQuizAnswer(optionId) {
     const entry = app.activeEntry;
-    if (!entry) return;
+    if (!entry || !entry.question || entry.answering) return;
+    entry.answering = true;
+
     if (app.typewriterTimer) {
       clearInterval(app.typewriterTimer);
       app.typewriterTimer = null;
       el.quizPrompt.textContent = `* ${entry.question.prompt}`;
     }
 
-    let result;
-    if (serverHasLatestQuestions()) {
-      try {
-        const res = await fetch('/api/evaluate', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ questionId: entry.question.id, optionId })
-        });
-        if (res.ok) result = await res.json();
-      } catch { /* fallback */ }
-    }
-    if (!result) {
-      result = window.ORG_LOCAL_ENGINE.evaluateAnswer(entry.question.id, optionId);
-    }
+    const result = window.ORG_LOCAL_ENGINE.evaluateAnswer(entry.question.id, optionId);
 
     el.quizOptions.querySelectorAll('[data-opt]').forEach((btn) => {
       btn.disabled = true;
@@ -623,7 +640,8 @@
           <button id="btnContinueForest" class="slate-btn" type="button">${allClearedNow ? '🏡 К выходу!' : '✓ Продолжить путь'}</button>
         </div>
       `;
-      document.getElementById('btnContinueForest').addEventListener('click', () => {
+      document.getElementById('btnContinueForest').addEventListener('click', (e) => {
+        e.currentTarget.blur();
         el.quizOverlay.classList.add('hidden');
         app.activeEntry = null;
         if (allClearedNow) {
@@ -653,10 +671,14 @@
           <button id="btnStartUndertaleFight" class="slate-btn" type="button">⚔ Вступить в битву</button>
         </div>
       `;
-      document.getElementById('btnStartUndertaleFight').addEventListener('click', async () => {
-        el.quizOverlay.classList.add('hidden');
-        entry.question = await drawReplacementQuestion();
+      document.getElementById('btnStartUndertaleFight').addEventListener('click', (e) => {
+        const btn = e.currentTarget;
+        btn.disabled = true;
+        btn.blur();
+        entry.question = drawReplacementQuestionSync(entry.question ? entry.question.id : null);
         entry.lockedForRematch = true;
+        entry.needsFreshQuestion = false;
+        el.quizOverlay.classList.add('hidden');
         startBattle(entry, result);
       });
     }
@@ -671,6 +693,10 @@
   }
 
   function startBattle(entry, evalResult) {
+    app.keys.clear();
+    if (document.activeElement && typeof document.activeElement.blur === 'function') {
+      document.activeElement.blur();
+    }
     const box = { x: 85, y: 108, w: 370, h: 168 };
     app.battle = {
       entry,
@@ -1225,15 +1251,18 @@
 
   function retreatFromBattle() {
     const b = app.battle;
+    const vx = b && b.villain ? b.villain.x : app.player.x;
     if (b && b.entry) {
       b.entry.lockedForRematch = false;
+      b.entry.needsFreshQuestion = true;
       b.entry.fiftyFifty = false;
+      b.entry.answering = false;
     }
     app.battle = null;
     el.battleOverlay.classList.add('hidden');
     app.activeEntry = null;
     app.player.attachedVine = null;
-    app.player.vx = app.player.x > b.villain.x ? 5.0 : -5.0;
+    app.player.vx = app.player.x > vx ? 5.0 : -5.0;
     app.player.vy = -5.0;
     app.player.onGround = false;
     app.player.hurtCooldown = 55;
@@ -1583,7 +1612,9 @@
   }
 
   async function finishRunAndShowBoard() {
+    app.activeEntry = { isFinishing: true };
     const entries = await submitRunResult();
+    app.activeEntry = null;
     renderLeaderboard(entries, true);
     showScreen('leaderboard');
   }
@@ -1679,21 +1710,21 @@
     }
   }
 
-  async function init() {
+  function init() {
+    app.content = window.ORG_CONTENT;
+    app.hasServer = false;
+
     const isStaticHost = window.location.hostname.endsWith('.github.io') || window.location.protocol === 'file:';
     if (!isStaticHost) {
-      try {
-        const res = await fetch('/api/content');
-        if (res.ok) {
-          app.content = await res.json();
-          app.hasServer = true;
-        }
-      } catch { /* static mode */ }
-    }
-
-    if (!app.content) {
-      app.content = window.ORG_CONTENT;
-      app.hasServer = false;
+      fetchWithTimeout('/api/content', {}, 1200)
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (data && data.QUESTION_BANK) {
+            app.content = data;
+            app.hasServer = true;
+          }
+        })
+        .catch(() => { /* static mode */ });
     }
 
     renderSoundButtonIcon();
@@ -1729,7 +1760,8 @@
     });
 
     // Обработчики 4 кнопок Undertale (FIGHT / ACT / ITEM / MERCY)
-    el.btnUtFight.addEventListener('click', () => {
+    el.btnUtFight.addEventListener('click', (e) => {
+      e.currentTarget.blur();
       if (!app.battle || app.battle.phase !== 'menu') return;
       const b = app.battle;
       b.phase = 'slash';
@@ -1741,7 +1773,8 @@
       playTone(540, 0.12, 'square');
     });
 
-    el.btnUtAct.addEventListener('click', () => {
+    el.btnUtAct.addEventListener('click', (e) => {
+      e.currentTarget.blur();
       if (!app.battle || app.battle.phase !== 'menu' || app.battle.actUsed) return;
       const b = app.battle;
       b.actUsed = true;
@@ -1759,7 +1792,8 @@
       setUtButtonsEnabled(false);
     });
 
-    el.btnUtItem.addEventListener('click', () => {
+    el.btnUtItem.addEventListener('click', (e) => {
+      e.currentTarget.blur();
       if (!app.battle || app.battle.phase !== 'menu' || app.teaCharges <= 0 || app.scrolls >= app.maxScrolls) return;
       app.teaCharges -= 1;
       app.scrolls = Math.min(app.maxScrolls, app.scrolls + 1);
@@ -1770,7 +1804,8 @@
       setUtButtonsEnabled(true);
     });
 
-    el.btnUtMercy.addEventListener('click', () => {
+    el.btnUtMercy.addEventListener('click', (e) => {
+      e.currentTarget.blur();
       if (!app.battle || app.battle.phase !== 'menu') return;
       playTone(300, 0.1, 'triangle');
       retreatFromBattle();
@@ -1811,7 +1846,7 @@
         return;
       }
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(evt.code)) {
-        if (!app.activeEntry) evt.preventDefault();
+        if (!app.activeEntry || app.battle) evt.preventDefault();
       }
       app.keys.add(evt.code);
     });
